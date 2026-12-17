@@ -1,0 +1,34 @@
+name: Portable defaults
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: portable-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  portable:
+    runs-on: macos-15
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Parse zsh and check Git defaults
+        run: |
+          zsh -fn shell.zsh
+          test "$(git config --no-includes --file gitconfig --get pull.ff)" = only
+          git config --no-includes --file gitconfig --name-only --list > "$RUNNER_TEMP/keys"
+          if grep -Ei '^(user|credential|include|includeif)\.' "$RUNNER_TEMP/keys"; then exit 1; fi
+      - name: Parse PowerShell without executing the profile
+        shell: pwsh
+        run: |
+          $errors = $null
+          $ast = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path profile.ps1).Path, [ref]$null, [ref]$errors)
+          if ($errors.Count) { throw 'Invalid PowerShell syntax' }
+          $functions = $ast.FindAll({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst]}, $true)
+          foreach ($name in 'Set-WorkspaceLocation','Test-WorkspaceEnvironment') {
+            if ($name -notin $functions.Name) { throw "Missing $name" }
+          }
